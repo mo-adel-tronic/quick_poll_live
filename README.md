@@ -56,6 +56,7 @@
 - [الخطوة 04: تنفيذ طبقة البيانات الحية (Firestore Realtime & Transactions) والاختبارات](#الخطوة-04-تنفيذ-طبقة-البيانات-الحية-firestore-realtime--transactions-والاختبارات)
 - [الخطوة 05: بناء PollBloc المعتمد على الأحداث مع emit.forEach و bloc_concurrency](#الخطوة-05-بناء-pollbloc-المعتمد-على-الأحداث-مع-emitforeach-و-bloc_concurrency)
 - [الخطوة 06: بناء الواجهات المتجاوبة (Split-View) والرسوم المتحركة وربط التطبيق](#الخطوة-06-بناء-الواجهات-المتجاوبة-split-view-والرسوم-المتحركة-وربط-التطبيق)
+- [الخطوة 07: معمل العمل الجماعي (Branch Protection & حل Merge Conflict)](#الخطوة-07-معمل-العمل-الجماعي-branch-protection--حل-merge-conflict)
 
 ---
 
@@ -217,4 +218,94 @@
   dart format --output=none --set-exit-if-changed .
   flutter analyze
   flutter test
+  ```
+
+---
+
+## الخطوة 07: معمل العمل الجماعي (`Branch Protection & حل Merge Conflict`)
+
+- **الدور المسؤول والفرع المقترح:** `Tech Lead / DevOps` + جميع أعضاء الفريق — فرع مقترح: `docs/step-07-conflict-lab` — رسالة الـ Commit: `docs(step-07): add branch protection merge conflict lab and similar project ideas`
+- **الهدف:** تدريب الفريق عملياً على حماية فرع `main` عبر **Branch Protection Rules** المرتبطة بـ **CI Level 2 (`flutter test --coverage`)**، وافتعال **Merge Conflict** واقعي في الملف المشترك `lib/core/di/injection_container.dart` ثم حله بطريقة احترافية، وتقديم 3 أفكار مشاريع مشابهة بنفس المعمارية.
+- **الملفات ودور كل ملف:**
+  - `README.md`: إضافة دليل معمل الـ Merge Conflict خطوة بخطوة و3 أفكار مشاريع `Firestore Realtime` للتدريب والتقييم.
+- **السبب المعماري:**
+  - حتى في أفضل تطبيق لـ `Feature-First Clean Architecture`، تبقى نقطة التقاء واحدة مشتركة بين أعضاء الفريق هي `lib/core/di/injection_container.dart` (وأحياناً `pubspec.yaml`). التدرب على حل التعارض فيها داخل المعسكر يمنع أخطاء حذف كود الزملاء في المشاريع الحقيقية.
+
+### أولاً: تفعيل حماية الفرع الرئيسي (`Branch Protection` على `main`)
+
+1. افتح مستودع المشروع على GitHub → **Settings** → **Branches** → **Add branch protection rule**.
+2. في خانة `Branch name pattern` اكتب: `main`.
+3. فعّل الخيارات التالية:
+   - **Require a pull request before merging** → **Require approvals** (`1` مراجع على الأقل من الفريق).
+   - **Require status checks to pass before merging** → اختر الفحص `Analyze & Run Tests` القادم من `.github/workflows/ci.yml` (**CI Level 2**: `dart format` + `flutter analyze` + `flutter test --coverage`).
+   - **Do not allow bypassing the above settings** (حتى لا يدفع أحد مباشرة إلى `main`).
+4. احفظ القاعدة (`Create`). الآن أي `PR` يفشل فيه اختبار واحد لن يسمح GitHub بدمجه.
+
+### ثانياً: معمل افتعال وحل `Merge Conflict` في `injection_container.dart`
+
+يعمل طالبان (أو مطوران) بالتوازي من نفس النقطة على `main`:
+
+1. **المطور الأول (`feat/auth-di`):**
+   ```bash
+   git checkout main && git pull origin main
+   git checkout -b feat/auth-di
+   ```
+   يعدّل في قسم `// Features` داخل `lib/core/di/injection_container.dart` (مثلاً إضافة تعليق توضيحي أو تسجيل خدمة مصادقة إضافية مباشرة تحت `// --- Feature: Auth ---`)، ثم يفحص ويدفع ويفتح `PR #1`:
+   ```bash
+   dart format . && flutter analyze && flutter test
+   git add lib/core/di/injection_container.dart
+   git commit -m "feat(di): update auth registration block"
+   git push -u origin feat/auth-di
+   ```
+2. **المطور الثاني (`feat/poll-di`):** يبدأ من نفس `main` **قبل** دمج `PR #1`:
+   ```bash
+   git checkout main
+   git checkout -b feat/poll-di
+   ```
+   يعدّل نفس الأسطر المجاورة في `lib/core/di/injection_container.dart`، ثم يفحص ويدفع ويفتح `PR #2`.
+3. **دمج `PR #1` وظهور التعارض في `PR #2`:**
+   - يراجع المطور الثاني `PR #1` ويوافق عليه → ينجح **CI Level 2** → يُدمج `PR #1` في `main`.
+   - فور الدمج، سيُظهر GitHub داخل `PR #2` رسالة: `This branch has conflicts that must be resolved` على الملف `lib/core/di/injection_container.dart`.
+4. **حل التعارض محلياً بطريقة نظيفة (داخل فرع `feat/poll-di`):**
+   ```bash
+   git checkout feat/poll-di
+   git fetch origin
+   git merge origin/main
+   ```
+   - افتح `lib/core/di/injection_container.dart`؛ ستجد علامات التعارض:
+     ```text
+     <<<<<<< HEAD
+     // تعديل فرع feat/poll-di
+     =======
+     // تعديل main القادم من feat/auth-di
+     >>>>>>> origin/main
+     ```
+   - احتفظ بكتلتي `Feature: Auth` و `Feature: Poll` معاً بدون حذف عمل زميلك، واحذف العلامات الثلاث (`<<<<<<<` و `=======` و `>>>>>>>`).
+   - نفّذ بوابة الجودة كاملة قبل إتمام الـ Merge Commit:
+     ```bash
+     dart format --output=none --set-exit-if-changed .
+     flutter analyze
+     flutter test
+     git add lib/core/di/injection_container.dart
+     git commit -m "chore(di): resolve merge conflict with main"
+     git push origin feat/poll-di
+     ```
+5. **المراجعة والدمج النهائي:** يعيد GitHub تشغيل **CI Level 2** تلقائياً؛ بعد نجاح `flutter test --coverage` وموافقة المراجع (`Peer Code Review`)، يُدمج `PR #2` بأمان.
+
+### ثالثاً: 3 أفكار مشاريع مشابهة لتطبيق نفس المعمارية (`Firestore Realtime`)
+
+| المشروع المقترح | فكرة الاستخدام | هيكل Firestore المقترح | استخدام `bloc_concurrency` |
+| :--- | :--- | :--- | :--- |
+| **1. اختبار قاعة مباشر (`Live Classroom Quiz` — مثل Kahoot)** | ينشئ المحاضر اختباراً بأسئلة مؤقتة، ويجيب الطلاب فورياً وتظهر لوحة المتصدرين (`Leaderboard`) حية. | `quizzes/{code}` + `questions/{qId}` + `answers/{uid}_{qId}` + `scores/{uid}` مع `Transaction` و `FieldValue.increment(points)`. | `droppable()` لمنع إرسال إجابتين لنفس السؤال، و `restartable()` عند الانتقال للسؤال التالي. |
+| **2. متتبّع طابور حي (`Clinic / Bank Live Queue Tracker`)** | يسحب العميل تذكرة إلكترونية ويتابع رقم الدور الحالي والوقت المتوقع فورياً بينما يحرّك الموظف الدور بزر واحد. | `queues/{branchCode}` (`currentTicket`, `lastIssued`, `isOpen`) + `tickets/{uid}` داخل `Transaction` لمنع تكرار نفس الرقم لشخصين. | `droppable()` على زر "العميل التالي" وزر "حجز تذكرة" لمنع تخطي أرقام الطابور. |
+| **3. لوحة حضور وتسجيل دخول للفعاليات (`Live Event Check-in Board`)** | يسجّل الحضور دخولهم بكود الجلسة وتظهر إحصائيات الحضور والمقاعد المتبقية لحظياً للمنظمين مع لوحة ملاحظات. | `events/{eventCode}` (`capacity`, `checkedInCount`, `isCheckInOpen`) + `attendees/{uid}` داخل `Transaction` يمنع تجاوز السعة. | `droppable()` على زر تسجيل الحضور و `restartable()` عند التبديل بين جلسات المؤتمر. |
+
+- **نقطة مهمة للطالب:**
+  - لا تحل `Merge Conflict` أبداً بالضغط العشوائي على `Accept Current` أو `Accept Incoming` في ملف مشترك مثل `injection_container.dart`؛ دائماً اجمع التعديلين معاً ثم شغّل `flutter analyze` و `flutter test` للتأكد من عدم كسر تسجيل أي اعتمادية.
+- **أمر التحقق:**
+  ```bash
+  dart format --output=none --set-exit-if-changed .
+  flutter analyze
+  flutter test
+  git log --oneline
   ```
