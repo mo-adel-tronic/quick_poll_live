@@ -55,6 +55,7 @@
 - [الخطوة 03: بناء طبقة النطاق (Domain) النقية للتصويت والأسئلة](#الخطوة-03-بناء-طبقة-النطاق-domain-النقية-للتصويت-والأسئلة)
 - [الخطوة 04: تنفيذ طبقة البيانات الحية (Firestore Realtime & Transactions) والاختبارات](#الخطوة-04-تنفيذ-طبقة-البيانات-الحية-firestore-realtime--transactions-والاختبارات)
 - [الخطوة 05: بناء PollBloc المعتمد على الأحداث مع emit.forEach و bloc_concurrency](#الخطوة-05-بناء-pollbloc-المعتمد-على-الأحداث-مع-emitforeach-و-bloc_concurrency)
+- [الخطوة 06: بناء الواجهات المتجاوبة (Split-View) والرسوم المتحركة وربط التطبيق](#الخطوة-06-بناء-الواجهات-المتجاوبة-split-view-والرسوم-المتحركة-وربط-التطبيق)
 
 ---
 
@@ -181,6 +182,36 @@
   - **رسائل `One-Shot Feedback`:** إعطاء كل إشعار `id` متزايد يسمح لـ `BlocListener` بمقارنة `prev.actionFeedback != curr.actionFeedback` حتى لا يعيد عرض نفس الـ `SnackBar` كلما وصلت لقطة جديدة من Firestore.
 - **نقطة مهمة للطالب:**
   - لا تستخدم أبداً `registerLazySingleton` لـ `PollBloc` في `GetIt`؛ يجب تسجيله عبر `registerFactory` حتى تحصل كل جلسة دخول لغرفة على نسخة جديدة وتُغلق اشتراكاتها في Firestore تلقائياً عند الخروج من الشاشة.
+- **أمر التحقق:**
+  ```bash
+  dart format --output=none --set-exit-if-changed .
+  flutter analyze
+  flutter test
+  ```
+
+---
+
+## الخطوة 06: بناء الواجهات المتجاوبة (`Split-View`) والرسوم المتحركة وربط التطبيق
+
+- **الدور المسؤول والفرع المقترح:** `UI / UX Engineer` — فرع مقترح: `feat/step-06-responsive-ui` — رسالة الـ Commit: `feat(step-06): build responsive split-view poll ui animations and app wiring`
+- **الهدف:** بناء شاشات الدخول والغرفة الحية بـ `material_ui` فقط، مع جميع حالات الواجهة الأربع (Loading Shimmer، Error + Retry، Empty State، Loaded)، وأشرطة النسب المتحركة، والتجاوب بين الجوال (`< 600px`) والـ Split View على الشاشات الأوسع (`>= 600px`)، وربط تهيئة Firebase في `main.dart` واختبارات الواجهة في `test/widget_test.dart`.
+- **الملفات ودور كل ملف:**
+  - `lib/features/poll/presentation/widgets/poll_shimmer_view.dart`: هيكل تحميل متحرك (`Skeleton`) بدون أي حزم إضافية.
+  - `lib/features/poll/presentation/widgets/poll_error_view.dart`: حالة الخطأ مع زر إعادة محاولة واضح (`Retry`).
+  - `lib/features/poll/presentation/widgets/poll_option_tile.dart`: خيار التصويت بشريط نسبة متحرك (`AnimatedFractionallySizedBox`) وأرقام نسبة متحركة (`TweenAnimationBuilder`) ورد فعل لمسي (`HapticFeedback.lightImpact()`).
+  - `lib/features/poll/presentation/widgets/poll_section_view.dart`: عرض سؤال التصويت، زر نسخ الكود، شارة الحالة الحية (`AnimatedSwitcher`)، عدّاد الأصوات، ومفتاح فتح/إغلاق التصويت الظاهر لمُنشئ الغرفة فقط (`hostId == currentUid`).
+  - `lib/features/poll/presentation/widgets/qa_section_view.dart`: قائمة الأسئلة الحية المرتبة حسب الـ Upvotes، زر الـ Upvote مع `HapticFeedback`، حالة الفراغ (`Empty State`)، وشريط إرسال سؤال جديد مع التحقق.
+  - `lib/features/poll/presentation/pages/room_entry_page.dart`: شاشة الانضمام بكود من 6 أحرف أو إنشاء غرفة جديدة (2 إلى 4 خيارات) بعد إتمام المصادقة المجهولة عبر `AuthCubit`.
+  - `lib/features/poll/presentation/pages/poll_room_page.dart`: الغرفة الحية باستخدام `ResponsiveLayout` (تبديل `SegmentedButton` + `AnimatedSwitcher` على الجوال، وعرض منقسم جنباً إلى جنب `Split View` بعمودين مستقلَي التمرير على التابلت وسطح المكتب).
+  - `lib/main.dart`: تهيئة `Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform)` ثم `di.init()` وتشغيل `QuickPollApp`.
+  - `test/widget_test.dart`: اختبارات واجهة تتحقق من المصادقة الصامتة وتخطيط الجوال مقابل الـ Split View بتسجيل `MockAuthRepository` و `MockPollRepository` في `sl` بدون استدعاء `Firebase.initializeApp()`.
+  - `README.md`: إضافة توثيق الخطوة `06`.
+- **السبب المعماري:**
+  - تقسيم الشاشة إلى ويدجت صغيرة معزولة يجعل كود العرض مقروءاً ويحصر إعادة البناء في الجزء المتغير فقط.
+  - إعطاء كل عمود في الـ Split View حاوية `Expanded` محدودة الارتفاع مع تمرير مستقل يمنع أخطاء `RenderFlex overflow` عند فتح لوحة المفاتيح أو وجود عشرات الأسئلة.
+  - الاعتماد الكامل على `package:material_ui/material_ui.dart` يضمن التوافق الكامل مع Flutter 3.50+.
+- **نقطة مهمة للطالب:**
+  - في اختبارات الواجهات التي تحتوي على رسوم متحركة لا نهائية مثل `Shimmer` (`controller.repeat()`), لا تستخدم `tester.pumpAndSettle()` لأنها ستعلق حتى انتهاء المهلة؛ استخدم `tester.pump(const Duration(...))` بدلاً منها.
 - **أمر التحقق:**
   ```bash
   dart format --output=none --set-exit-if-changed .
