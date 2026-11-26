@@ -1,4 +1,4 @@
-name: CI - Level 1 (Format & Analyze)
+name: CI - Level 2 (Quality & Automated Tests)
 
 on:
   push:
@@ -7,8 +7,8 @@ on:
     branches: [main, develop]
 
 jobs:
-  code_quality:
-    name: Format & Static Analysis
+  verify_and_test:
+    name: Analyze & Run Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -24,8 +24,11 @@ jobs:
       - name: Install dependencies
         run: flutter pub get
 
-      - name: Verify code formatting
+      - name: Verify formatting
         run: dart format --output=none --set-exit-if-changed .
 
       - name: Run static analysis
         run: flutter analyze
+
+      - name: Run unit & BLoC tests with coverage
+        run: flutter test --coverage

@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:flutter_clean_starter/core/utils/responsive.dart';
+import 'package:quick_poll_live/core/utils/responsive.dart';
 
 void main() {
   group('Responsive width breakpoints', () {
