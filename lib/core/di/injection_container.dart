@@ -18,6 +18,8 @@ import '../../features/poll/domain/usecases/toggle_question_upvote.dart';
 import '../../features/poll/domain/usecases/toggle_room_status.dart';
 import '../../features/poll/domain/usecases/watch_poll_questions.dart';
 import '../../features/poll/domain/usecases/watch_poll_room.dart';
+import '../../features/poll/presentation/bloc/poll_bloc.dart';
+import '../../features/poll/presentation/bloc/room_entry_cubit.dart';
 import '../network/dio_client.dart';
 
 /// Global Service Locator instance shared across the application.
@@ -51,6 +53,23 @@ Future<void> init({String baseUrl = ''}) async {
   }
 
   // --- Feature: Poll ---
+  if (!sl.isRegistered<PollBloc>()) {
+    sl.registerFactory<PollBloc>(
+      () => PollBloc(
+        watchPollRoom: sl(),
+        watchPollQuestions: sl(),
+        submitVote: sl(),
+        submitQuestion: sl(),
+        toggleQuestionUpvote: sl(),
+        toggleRoomStatus: sl(),
+      ),
+    );
+  }
+  if (!sl.isRegistered<RoomEntryCubit>()) {
+    sl.registerFactory<RoomEntryCubit>(
+      () => RoomEntryCubit(checkRoomExists: sl(), createPollRoom: sl()),
+    );
+  }
   if (!sl.isRegistered<CreatePollRoom>()) {
     sl.registerLazySingleton<CreatePollRoom>(() => CreatePollRoom(sl()));
   }

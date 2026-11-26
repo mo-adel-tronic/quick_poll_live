@@ -54,6 +54,7 @@
 - [الخطوة 02: بناء ميزة المصادقة المجهولة عبر Firebase Anonymous Auth](#الخطوة-02-بناء-ميزة-المصادقة-المجهولة-عبر-firebase-anonymous-auth)
 - [الخطوة 03: بناء طبقة النطاق (Domain) النقية للتصويت والأسئلة](#الخطوة-03-بناء-طبقة-النطاق-domain-النقية-للتصويت-والأسئلة)
 - [الخطوة 04: تنفيذ طبقة البيانات الحية (Firestore Realtime & Transactions) والاختبارات](#الخطوة-04-تنفيذ-طبقة-البيانات-الحية-firestore-realtime--transactions-والاختبارات)
+- [الخطوة 05: بناء PollBloc المعتمد على الأحداث مع emit.forEach و bloc_concurrency](#الخطوة-05-بناء-pollbloc-المعتمد-على-الأحداث-مع-emitforeach-و-bloc_concurrency)
 
 ---
 
@@ -153,6 +154,33 @@
   - **عزل `FirebaseFirestore` في `data/`:** يبقي الاختبارات سريعة وحتمية بدون اتصال بالإنترنت.
 - **نقطة مهمة للطالب:**
   - عند كتابة `FieldValue.serverTimestamp()`، يطلق Firestore لقطة محلية فورية يكون فيها الحقل `null` قبل وصول رد الخادم؛ لذلك يجب دائماً كتابة `(data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now()` وإلا سيتوقف التطبيق بـ `TypeError` لحظياً فور إرسال سؤال جديد.
+- **أمر التحقق:**
+  ```bash
+  dart format --output=none --set-exit-if-changed .
+  flutter analyze
+  flutter test
+  ```
+
+---
+
+## الخطوة 05: بناء `PollBloc` المعتمد على الأحداث مع `emit.forEach` و `bloc_concurrency`
+
+- **الدور المسؤول والفرع المقترح:** `State Management Engineer` — فرع مقترح: `feat/step-05-poll-bloc` — رسالة الـ Commit: `feat(step-05): implement event-driven poll bloc with emit.forEach and bloc_concurrency`
+- **الهدف:** بناء طبقة إدارة الحالة للغرفة الحية عبر `PollBloc` لإدارة تدفقَي التصويت والأسئلة بأمان ومنع النقرات المزدوجة على عمليات الكتابة، وبناء `RoomEntryCubit` لعمليتي الانضمام والإنشاء، مع تغطية شاملة عبر `bloc_test`.
+- **الملفات ودور كل ملف:**
+  - `lib/features/poll/presentation/bloc/poll_event.dart`: الأحداث المغلقة (`sealed class PollEvent`) للغرفة: بدء الاستماع، التصويت، إرسال سؤال، الـ Upvote، فتح/إغلاق التصويت، وإعادة المحاولة.
+  - `lib/features/poll/presentation/bloc/poll_state.dart`: حالة `PollState` غير القابلة للتعديل (`Equatable`) متضمنة `roomCode` لإعادة المحاولة وكائن `PollActionFeedback` برقم تسلسلي لمنع تكرار `SnackBar`.
+  - `lib/features/poll/presentation/bloc/poll_bloc.dart`: يدمج `emit.forEach` لكلا التدفقين مع `onError` دفاعي، ويطبق `restartable()` على `PollRoomStarted` و `droppable()` على `PollVoteSubmitted` و `PollQuestionUpvoteToggled` و `PollQuestionSubmitted` و `PollStatusToggled`.
+  - `lib/features/poll/presentation/bloc/room_entry_state.dart` و `room_entry_cubit.dart`: `Cubit` خفيف لعمليات التحقق من كود الغرفة وإنشاء غرفة جديدة قبل الانتقال للشاشة الحية.
+  - `lib/core/di/injection_container.dart`: تسجيل `PollBloc` و `RoomEntryCubit` عبر `registerFactory`.
+  - `test/features/poll/presentation/poll_bloc_test.dart`: اختبارات `bloc_test` تتحقق من التدفقات الحية، الـ `onError` الدفاعي، إعادة المحاولة، واختبارات عملية لـ `droppable()` ضد النقرات المتكررة.
+  - `README.md`: إضافة توثيق الخطوة `05`.
+- **السبب المعماري:**
+  - **لماذا `Bloc` هنا وليس `Cubit`؟** لأننا نحتاج `Event Transformers` من `bloc_concurrency`: `restartable()` لإلغاء الاشتراكات القديمة تلقائياً عند إعادة المحاولة، و `droppable()` لتجاهل النقرات السريعة المتكررة أثناء تنفيذ المعاملة على Firestore.
+  - **لماذا `emit.forEach` بدل `StreamSubscription` يدوي؟** لأنه يربط عمر الاشتراك تلقائياً بدورة حياة الـ `Bloc`، مما يمنع تسريب الذاكرة (`Memory Leaks`) وأخطاء `emit after close`.
+  - **رسائل `One-Shot Feedback`:** إعطاء كل إشعار `id` متزايد يسمح لـ `BlocListener` بمقارنة `prev.actionFeedback != curr.actionFeedback` حتى لا يعيد عرض نفس الـ `SnackBar` كلما وصلت لقطة جديدة من Firestore.
+- **نقطة مهمة للطالب:**
+  - لا تستخدم أبداً `registerLazySingleton` لـ `PollBloc` في `GetIt`؛ يجب تسجيله عبر `registerFactory` حتى تحصل كل جلسة دخول لغرفة على نسخة جديدة وتُغلق اشتراكاتها في Firestore تلقائياً عند الخروج من الشاشة.
 - **أمر التحقق:**
   ```bash
   dart format --output=none --set-exit-if-changed .
