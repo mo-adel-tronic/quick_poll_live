@@ -52,6 +52,7 @@
 
 - [الخطوة 01: تهيئة حزم QuickPoll وترقية CI للمستوى الثاني](#الخطوة-01-تهيئة-حزم-quickpoll-وترقية-ci-للمستوى-الثاني)
 - [الخطوة 02: بناء ميزة المصادقة المجهولة عبر Firebase Anonymous Auth](#الخطوة-02-بناء-ميزة-المصادقة-المجهولة-عبر-firebase-anonymous-auth)
+- [الخطوة 03: بناء طبقة النطاق (Domain) النقية للتصويت والأسئلة](#الخطوة-03-بناء-طبقة-النطاق-domain-النقية-للتصويت-والأسئلة)
 
 ---
 
@@ -100,6 +101,31 @@
   - استخدام `AuthCubit` هنا مقصود: تسجيل الدخول عملية واحدة (`Future`) لا تحتاج `Stream` ولا `bloc_concurrency`، بخلاف `PollBloc` في الخطوة `05`.
 - **نقطة مهمة للطالب:**
   - تسجيل `FirebaseAuth.instance` داخل `GetIt` عبر `registerLazySingleton` وحراسة كل تسجيل بشرط `!sl.isRegistered<T>()` هو السر الذي يسمح لـ `flutter test` بالنجاح على GitHub Actions بدون استدعاء `Firebase.initializeApp()`.
+- **أمر التحقق:**
+  ```bash
+  dart format --output=none --set-exit-if-changed .
+  flutter analyze
+  flutter test
+  ```
+
+---
+
+## الخطوة 03: بناء طبقة النطاق (`Domain`) النقية للتصويت والأسئلة
+
+- **الدور المسؤول والفرع المقترح:** `Domain Architect` — فرع مقترح: `feat/step-03-poll-domain` — رسالة الـ Commit: `feat(step-03): build pure dart poll and qa domain layer`
+- **الهدف:** تصميم الكيانات (`Entities`) وعقد المستودع (`PollRepository`) وحالات الاستخدام (`UseCases`) لميزة التصويت المباشر والأسئلة ككود Dart نقي 100% قبل كتابة أي سطر متعلق بـ `Firestore` أو الواجهات.
+- **الملفات ودور كل ملف:**
+  - `lib/features/poll/domain/entities/poll_option.dart`: كيان الخيار الواحد (`id`, `label`, `votes`).
+  - `lib/features/poll/domain/entities/poll_question.dart`: كيان سؤال الطالب (`id`, `text`, `authorId`, `upvotes`, `upvoterIds`, `createdAt`) مع دالة `isUpvotedBy(uid)`.
+  - `lib/features/poll/domain/entities/poll_room.dart`: كيان الغرفة الكامل (`code`, `hostId`, `question`, `isOpen`, `options`, `userVotedOptionId`) مع حسابات نقية مثل `totalVotes` و `fractionFor(optionId)` و `percentageFor(optionId)` و `isHost(uid)`.
+  - `lib/features/poll/domain/repositories/poll_repository.dart`: العقد المجرد لجميع عمليات الغرفة والتدفقات الحية (`createRoom`, `roomExists`, `watchRoom`, `watchQuestions`, `submitVote`, `submitQuestion`, `toggleUpvote`, `setRoomOpen`).
+  - `lib/features/poll/domain/usecases/*.dart`: ثماني حالات استخدام مركّزة (`CreatePollRoom`, `CheckRoomExists`, `WatchPollRoom`, `WatchPollQuestions`, `SubmitVote`, `SubmitQuestion`, `ToggleQuestionUpvote`, `ToggleRoomStatus`).
+  - `README.md`: إضافة توثيق الخطوة `03`.
+- **السبب المعماري:**
+  - حساب `totalVotes` و `percentageFor` داخل `PollRoom` يبقي منطق الأعمال في مكان واحد قابل لإعادة الاستخدام والاختبار بدلاً من تكراره داخل الويدجت أو الـ `BLoC`.
+  - كتابة `PollRepository` قبل `Data` تسمح لمطور الـ `BLoC` ومطور الـ `Data` بالعمل بالتوازي على نفس العقد بدون انتظار بعضهما.
+- **نقطة مهمة للطالب:**
+  - افحص جميع استيرادات مجلد `lib/features/poll/domain/`؛ لن تجد أي استيراد لـ `flutter` أو `material_ui` أو `cloud_firestore`. إذا احتجت `Timestamp` من Firestore فهذا مكانه `data/models/` فقط ثم يُحوَّل إلى `DateTime` القياسي داخل `domain/`.
 - **أمر التحقق:**
   ```bash
   dart format --output=none --set-exit-if-changed .
