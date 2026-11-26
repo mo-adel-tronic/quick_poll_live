@@ -53,6 +53,7 @@
 - [الخطوة 01: تهيئة حزم QuickPoll وترقية CI للمستوى الثاني](#الخطوة-01-تهيئة-حزم-quickpoll-وترقية-ci-للمستوى-الثاني)
 - [الخطوة 02: بناء ميزة المصادقة المجهولة عبر Firebase Anonymous Auth](#الخطوة-02-بناء-ميزة-المصادقة-المجهولة-عبر-firebase-anonymous-auth)
 - [الخطوة 03: بناء طبقة النطاق (Domain) النقية للتصويت والأسئلة](#الخطوة-03-بناء-طبقة-النطاق-domain-النقية-للتصويت-والأسئلة)
+- [الخطوة 04: تنفيذ طبقة البيانات الحية (Firestore Realtime & Transactions) والاختبارات](#الخطوة-04-تنفيذ-طبقة-البيانات-الحية-firestore-realtime--transactions-والاختبارات)
 
 ---
 
@@ -126,6 +127,32 @@
   - كتابة `PollRepository` قبل `Data` تسمح لمطور الـ `BLoC` ومطور الـ `Data` بالعمل بالتوازي على نفس العقد بدون انتظار بعضهما.
 - **نقطة مهمة للطالب:**
   - افحص جميع استيرادات مجلد `lib/features/poll/domain/`؛ لن تجد أي استيراد لـ `flutter` أو `material_ui` أو `cloud_firestore`. إذا احتجت `Timestamp` من Firestore فهذا مكانه `data/models/` فقط ثم يُحوَّل إلى `DateTime` القياسي داخل `domain/`.
+- **أمر التحقق:**
+  ```bash
+  dart format --output=none --set-exit-if-changed .
+  flutter analyze
+  flutter test
+  ```
+
+---
+
+## الخطوة 04: تنفيذ طبقة البيانات الحية (`Firestore Realtime & Transactions`) والاختبارات
+
+- **الدور المسؤول والفرع المقترح:** `Firebase / Data Engineer` — فرع مقترح: `feat/step-04-firestore-data` — رسالة الـ Commit: `feat(step-04): implement firestore realtime datasources repository and tests`
+- **الهدف:** ربط طبقة النطاق بـ `Cloud Firestore` الحقيقي عبر نماذج تحويل آمنة، وتدفقات `snapshots()` فورية، ومعاملات `Transaction` مقاومة للتعارض التزامني (`Race Conditions`)، مع تسجيل الاعتماديات في `GetIt` واختبار `PollRepositoryImpl` بـ `mocktail`.
+- **الملفات ودور كل ملف:**
+  - `lib/features/poll/data/models/poll_option_model.dart` و `poll_question_model.dart` و `poll_room_model.dart`: تحويل مستندات Firestore إلى كيانات `Domain` مع حماية `createdAt` ضد `null` أثناء `serverTimestamp()` المحلي (`Latency Compensation`).
+  - `lib/features/poll/data/datasources/poll_remote_data_source.dart`: تنفيذ إنشاء الغرفة بكود من 6 أحرف، ودمج تدفقات الغرفة الثلاثة (`rooms/{code}` + `options` + `votes/{uid}`)، وتدفق الأسئلة المرتب حسب `upvotes`، والتصويت والـ Upvote داخل `Firestore Transaction` مع `FieldValue.increment(1)`.
+  - `lib/features/poll/data/repositories/poll_repository_impl.dart`: تحويل `FirebaseException` و `ServerException` إلى `NetworkFailure` أو `ServerFailure` سواء في العمليات الفردية أو داخل التدفقات الحية.
+  - `lib/core/di/injection_container.dart`: تسجيل حالات استخدام `Poll` و `PollRepository` و `PollRemoteDataSource` و `FirebaseFirestore.instance` مع علامات فصل واضحة بين الميزات.
+  - `test/features/poll/data/poll_repository_impl_test.dart`: اختبارات شاملة للعمليات الفردية والتدفقات الحية وتحويل الأخطاء واختبار `createdAt == null`.
+  - `README.md`: إضافة توثيق الخطوة `04`.
+- **السبب المعماري:**
+  - **مقاومة الـ Race Conditions:** قراءة العدد ثم كتابة `votes + 1` يفقد أصواتاً عندما يصوّت 40 طالباً في نفس الثانية؛ بينما `Firestore Transaction` + `FieldValue.increment(1)` + مستند `votes/{uid}` يضمن ذرية الزيادة وصوتاً واحداً فقط لكل `uid`.
+  - **تجنب أخطاء الفهارس المركّبة (`Composite Indexes`):** الترتيب في Firestore بحقل واحد (`upvotes` تنازلياً) يستخدم الفهرس التلقائي، بينما نكسر التعادل بـ `createdAt` في Dart حتى لا يتعطل العرض الحي بسبب فهرس ناقص في Console.
+  - **عزل `FirebaseFirestore` في `data/`:** يبقي الاختبارات سريعة وحتمية بدون اتصال بالإنترنت.
+- **نقطة مهمة للطالب:**
+  - عند كتابة `FieldValue.serverTimestamp()`، يطلق Firestore لقطة محلية فورية يكون فيها الحقل `null` قبل وصول رد الخادم؛ لذلك يجب دائماً كتابة `(data['createdAt'] as Timestamp?)?.toDate() ?? DateTime.now()` وإلا سيتوقف التطبيق بـ `TypeError` لحظياً فور إرسال سؤال جديد.
 - **أمر التحقق:**
   ```bash
   dart format --output=none --set-exit-if-changed .
