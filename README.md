@@ -51,6 +51,7 @@
 ## سجل خطوات البناء المتزامن مع `Git`
 
 - [الخطوة 01: تهيئة حزم QuickPoll وترقية CI للمستوى الثاني](#الخطوة-01-تهيئة-حزم-quickpoll-وترقية-ci-للمستوى-الثاني)
+- [الخطوة 02: بناء ميزة المصادقة المجهولة عبر Firebase Anonymous Auth](#الخطوة-02-بناء-ميزة-المصادقة-المجهولة-عبر-firebase-anonymous-auth)
 
 ---
 
@@ -71,6 +72,34 @@
   - تثبيت جميع حزم المرحلة مبكراً يقلل تعارضات `pubspec.lock` عند توزيع الميزات على أكثر من مطور.
 - **نقطة مهمة للطالب:**
   - لا تنسَ أبداً إضافة `<uses-permission android:name="android.permission.INTERNET" />` في `AndroidManifest.xml`؛ وضع الـ Debug يعمل أحياناً بدونه، لكن نسخة Release على الهاتف تفشل بصمت في الاتصال بـ Firebase إذا لم يكن الإذن موجوداً. كما يجب أن يمر `lib/firebase_options.dart` ضمن فحص `dart format` حتى لا يفشل الـ CI على GitHub.
+- **أمر التحقق:**
+  ```bash
+  dart format --output=none --set-exit-if-changed .
+  flutter analyze
+  flutter test
+  ```
+
+---
+
+## الخطوة 02: بناء ميزة المصادقة المجهولة عبر Firebase Anonymous Auth
+
+- **الدور المسؤول والفرع المقترح:** `Auth Feature Engineer` — فرع مقترح: `feat/step-02-anonymous-auth` — رسالة الـ Commit: `feat(step-02): build auth feature with firebase anonymous signin`
+- **الهدف:** بناء ميزة `auth` كاملة ومعزولة لتسجيل دخول الطالب تلقائياً بهوية مجهولة (`uid`) عبر `FirebaseAuth.signInAnonymously()` دون إجبار المستخدم على إنشاء حساب، حتى نستخدم هذا المعرّف لمنع تكرار التصويت والـ Upvote.
+- **الملفات ودور كل ملف:**
+  - `lib/features/auth/domain/entities/auth_user.dart`: كيان Dart نقي يحمل `uid` للمستخدم الحالي.
+  - `lib/features/auth/domain/repositories/auth_repository.dart`: العقد المجرد `ensureSignedIn()` المعزول عن Firebase.
+  - `lib/features/auth/domain/usecases/ensure_signed_in.dart`: حالة الاستخدام التي تربط الواجهة بـ `AuthRepository`.
+  - `lib/features/auth/data/datasources/auth_remote_data_source.dart`: يتعامل مع `FirebaseAuth` (يعيد `currentUser` إن وُجد، وإلا ينفذ `signInAnonymously()`).
+  - `lib/features/auth/data/repositories/auth_repository_impl.dart`: يلتقط `FirebaseAuthException` و `ServerException` ويحولها إلى `NetworkFailure` أو `ServerFailure`.
+  - `lib/features/auth/presentation/cubit/auth_state.dart` و `auth_cubit.dart`: `Cubit` بسيط لإدارة حالات تسجيل الدخول (`Initial` / `Loading` / `Authenticated` / `Error`).
+  - `lib/core/di/injection_container.dart`: تسجيل اعتماديات `Auth` وتسجيل `FirebaseAuth.instance` كـ `LazySingleton` قابل للاستبدال في الاختبارات.
+  - `test/features/auth/data/auth_repository_impl_test.dart`: اختبارات وحدات بـ `mocktail` للتحقق من النجاح وتحويل أخطاء الشبكة والخادم.
+  - `README.md`: إضافة توثيق الخطوة `02`.
+- **السبب المعماري:**
+  - عزل `firebase_auth` داخل `data/` فقط يحمي طبقتي `domain/` و `presentation/` من أي تغيير في SDK ويجعل اختبار الميزة ممكناً بدون اتصال إنترنت أو تهيئة Firebase.
+  - استخدام `AuthCubit` هنا مقصود: تسجيل الدخول عملية واحدة (`Future`) لا تحتاج `Stream` ولا `bloc_concurrency`، بخلاف `PollBloc` في الخطوة `05`.
+- **نقطة مهمة للطالب:**
+  - تسجيل `FirebaseAuth.instance` داخل `GetIt` عبر `registerLazySingleton` وحراسة كل تسجيل بشرط `!sl.isRegistered<T>()` هو السر الذي يسمح لـ `flutter test` بالنجاح على GitHub Actions بدون استدعاء `Firebase.initializeApp()`.
 - **أمر التحقق:**
   ```bash
   dart format --output=none --set-exit-if-changed .
